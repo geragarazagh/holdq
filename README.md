@@ -15,3 +15,5 @@ brew install geragarazagh/tap/holdq
 ```
 
 Or download [`HoldQ.dmg`](https://github.com/geragarazagh/holdq/releases/latest/download/HoldQ.dmg).
+
+With no window, set from the command line: [HoldQ CLI](https://github.com/geragarazagh/holdq-cli).
