@@ -2,6 +2,8 @@
 
 Zero-permission macOS quit protection (`⌘Q` quits only when held 1.0 s) in plain Swift + AppKit + Carbon `RegisterEventHotKey`. No Xcode project; `./build` compiles directly with `swiftc`.
 
+A windowless edition with the same function, every setting a `holdq-cli` command and silent updates, is a separate repo (geragarazagh/holdq-cli, a copy of this source with window.swift cut out); a fix to the hot key or the HUD goes into both.
+
 ## Architecture
 
 - `main.swift` — `holdTime` (1.0 s), layout-aware `quitKeyCode()`, Carbon `RegisterEventHotKey`, 120 Hz HUD ring (`HUD`), `NSRunningApplication.terminate()`.
