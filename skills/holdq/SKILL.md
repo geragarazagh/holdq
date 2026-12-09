@@ -2,7 +2,7 @@
 name: holdq
 description: "Checks HoldQ's quit-protection status and active ⌘Q keycode via holdq-cli, or customizes the hold duration from source. Use when inspecting HoldQ status, checking keycode mapping, or changing HoldQ's hold time."
 license: MIT
-compatibility: "macOS 13 or later (Apple Silicon) with HoldQ installed (brew install geragarazagh/tap/holdq or /Applications/HoldQ.app)."
+compatibility: "Apple silicon Mac with HoldQ installed (brew install geragarazagh/tap/holdq or /Applications/HoldQ.app)."
 ---
 
 # HoldQ
