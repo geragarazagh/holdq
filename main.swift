@@ -1,6 +1,6 @@
 // HoldQ: ⌘Q quits an app only when held for a second; a short press quits nothing.
 // Apple parts only, no permission of any kind: a Carbon hot key and NSRunningApplication.terminate().
-// No network, no logs, no files; the one thing it keeps is UserDefaults' "launched" flag of the window.
+// No network except Sparkle's daily update check, no logs, no files; the one thing it keeps is UserDefaults' "launched" flag of the window.
 //
 // Why it is built this way:
 // - ⌘Q is taken as a Carbon hot key (RegisterEventHotKey). A registered hot key reaches the hot key's

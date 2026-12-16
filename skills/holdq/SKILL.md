@@ -21,7 +21,7 @@ defaults read /Applications/HoldQ.app/Contents/Info CFBundleShortVersionString
 
 If `holdq-cli --help` lists `login`, `start`, `stop` and `update`, it is HoldQ's CLI edition (no window, github.com/geragarazagh/holdq-cli, its own skill `holdq-cli`): `status` and `--keycode` answer the same, and its other commands replace this app's window.
 
-`holdq-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 0.3 or newer; if it prints an older version, tell the user once to update HoldQ (Check for Updates in its menu, or `brew upgrade --cask geragarazagh/tap/holdq`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/holdq`) and stop.
+`holdq-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 0.3 or newer; if it prints an older version, tell the user once to update HoldQ (Check for Updates… in its window, shown when the app is opened again, or `brew upgrade --cask geragarazagh/tap/holdq`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/holdq`) and stop.
 
 ## Common tasks
 

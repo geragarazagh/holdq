@@ -6,7 +6,7 @@ A windowless edition with the same function, every setting a `holdq-cli` command
 
 ## Architecture
 
-- `main.swift` — `holdTime` (1.0 s), layout-aware `quitKeyCode()`, Carbon `RegisterEventHotKey`, 120 Hz HUD ring (`HUD`), `NSRunningApplication.terminate()`.
+- `main.swift` — `holdTime` (1.0 s), layout-aware `quitKeyCode()`, Carbon `RegisterEventHotKey`, the HUD ring (`HUD`, a Core Animation fill) with a 120 Hz timer watching ⌘ and the deadline, `NSRunningApplication.terminate()`.
 - `cli.swift` — `holdq-cli` (`status`, `--keycode`, `--version`, `--help`).
 - `window.swift` — fixed 340 × 260 pt settings panel, Open at Login helper.
 - `updates.swift` — Sparkle 2.10.1 updater.
