@@ -125,7 +125,7 @@ private func hqRunning() -> Bool {
     print("running: \(running ? "yes" : "no")")
     print("active: \(active.map { $0 ? "yes" : "no" } ?? "unknown")")
     if let error, error != 0 { print("error: \(error)") }
-    print("holdSeconds: \(hold)")
+    print("holdSeconds: \(active == nil ? "unknown" : "\(hold)")")
     print("quitKeyCode: \(code)")
     print("openAtLogin: \(login ? "yes" : "no")")
     exit(0)

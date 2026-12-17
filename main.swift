@@ -293,10 +293,11 @@ private var onKey: ((Bool) -> Void)?
         key = code
         let id = EventHotKeyID(signature: OSType(0x484F_4C44), id: 1)   // 'HOLD'
         keyError = RegisterEventHotKey(UInt32(code), UInt32(cmdKey), id, GetApplicationEventTarget(), 0, &hotKey)
+        if keyError == noErr { saidKeyError = false }   // a later fault is said again
         sayKeyError()
     }
 
-    // Once, not at every layout change, and only when the window is there: the alert holds the launch.
+    // Once a fault, not at every layout change, and only when the window is there: the alert holds the launch.
     private func sayKeyError() {
         guard keyError != noErr, !saidKeyError, window != nil else { return }
         saidKeyError = true
