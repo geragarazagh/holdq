@@ -24,14 +24,15 @@ func startInBackgroundIfAtLogin() {
     exit(0)
 }
 
-// A second copy (the binary run by its path) would take ⌘Q a second time: it shows the running one's window and exits.
+// A second copy (the binary run by its path, the app in another folder) would take ⌘Q a second time: it shows the running
+// one's window, opened by the running one's own path, and exits.
 func handOverToRunningCopy() {
     let me = ProcessInfo.processInfo.processIdentifier
-    guard NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-        .contains(where: { $0.processIdentifier != me && !$0.isTerminated && kill($0.processIdentifier, 0) == 0 }) else { return }
+    guard let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+        .first(where: { $0.processIdentifier != me && !$0.isTerminated && kill($0.processIdentifier, 0) == 0 }) else { return }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    p.arguments = [Bundle.main.bundlePath]
+    p.arguments = [running.bundleURL?.path ?? Bundle.main.bundlePath]
     try? p.run()
     p.waitUntilExit()
     exit(0)
@@ -41,7 +42,13 @@ func handOverToRunningCopy() {
 // Wording of macOS's own terms (Open at Login, Quit, Privacy & Security) is copied from its .loctable files.
 func L(_ s: String) -> String { NSLocalizedString(s, comment: "") }
 
+// From the run loop, not from a block of the main queue: a modal alert inside such a block holds the queue until it is
+// closed, and ⌘Q's press and release come through that queue (the second blind review, 2026-12-17).
 func report(_ title: String, _ details: String) {
+    RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { showReport(title, details) } }
+}
+
+@MainActor private func showReport(_ title: String, _ details: String) {
     NSApp.activate(ignoringOtherApps: true)
     let a = NSAlert()
     a.messageText = title

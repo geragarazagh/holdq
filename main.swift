@@ -73,6 +73,9 @@ private var onKey: ((Bool) -> Void)?
     let icon = NSImageView(frame: NSRect(x: 98, y: 70, width: 64, height: 64))
     let label = NSTextField(labelWithString: "")
     let ring = CAShapeLayer(), track = CAShapeLayer(), ringHost = CALayer()
+    // Under the ring and the line: the material alone turns mid-grey over a window of the other brightness, and white text
+    // on it fell to 2.6:1 (a white window under the dark sign, 27, 2026-12-17).
+    let tint = CALayer()
 
     init() {
         panel.level = .popUpMenu
@@ -80,6 +83,7 @@ private var onKey: ((Bool) -> Void)?
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.ignoresMouseEvents = true
+        panel.canHide = false   // closing HoldQ's window hides the app, and the sign would go with it at once
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle, .transient]
         let blur = NSVisualEffectView(frame: panel.contentView!.bounds)
         blur.material = .hudWindow
@@ -107,6 +111,10 @@ private var onKey: ((Bool) -> Void)?
             ringHost.addSublayer(layer)
         }
         ring.strokeEnd = 0
+        tint.cornerRadius = 18
+        tint.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        tint.frame = blur.bounds
+        blur.layer?.addSublayer(tint)
         blur.layer?.addSublayer(ringHost)
         blur.addSubview(icon)
         label.font = .systemFont(ofSize: 13, weight: .medium)
@@ -149,6 +157,10 @@ private var onKey: ((Bool) -> Void)?
             ring.strokeColor = NSColor.labelColor.withAlphaComponent(0.9).cgColor
             track.strokeColor = NSColor.labelColor.withAlphaComponent(0.18).cgColor
         }
+        let dark = panel.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        tint.backgroundColor = CGColor(gray: dark ? 0 : 1, alpha: 0.45)
+        CATransaction.commit()
         // An empty ring before the window shows, flushed to the window server at once: otherwise the first frame of
         // a new press could show the last one's ring (seen on 26).
         ring.removeAllAnimations()
@@ -221,6 +233,7 @@ private var onKey: ((Bool) -> Void)?
     var key = kVK_ANSI_Q
     let hud = HUD()
     var target: NSRunningApplication?
+    var ownWindow: NSWindow?   // HoldQ's own window under the hold: the main one or Sparkle's
     var timer: Timer?
     var holding = false
     var keyError: OSStatus = noErr   // of the last registration, for `holdq-cli status`
@@ -245,6 +258,14 @@ private var onKey: ((Bool) -> Void)?
             let pid = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             MainActor.assumeIsolated {
                 guard let self, self.holding, pid != self.target?.processIdentifier else { return }
+                self.release(quitIfDue: false)
+            }
+        }
+        // The same when the keyboard leaves HoldQ's own window for the app already in front: no app is activated then.
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] n in
+            let left = n.object as? NSWindow
+            MainActor.assumeIsolated {
+                guard let self, self.holding, let own = self.ownWindow, left === own else { return }
                 self.release(quitIfDue: false)
             }
         }
@@ -286,9 +307,14 @@ private var onKey: ((Bool) -> Void)?
 
     func press() {
         guard !holding else { return }   // a held key may report its press again
-        // The window is a panel and can have the keyboard while another app is in front.
-        let own = window?.panel.isKeyWindow == true
-        guard let app = own ? .current : NSWorkspace.shared.frontmostApplication, quits(app) else { return }
+        // The window is a panel and can have the keyboard while another app is in front. The hold closes the window that
+        // has the keyboard, Sparkle's too, not the one behind it; an alert without a close button stays.
+        let own = NSApp.keyWindow
+        guard let app = own != nil ? .current : NSWorkspace.shared.frontmostApplication else { return }
+        if app == .current {
+            ownWindow = own ?? window?.panel
+            guard let w = ownWindow, w.isVisible, w.styleMask.contains(.closable) else { ownWindow = nil; return }
+        } else if !quits(app) { return }
         holding = true
         target = app
         let start = CACurrentMediaTime()
@@ -324,15 +350,14 @@ private var onKey: ((Bool) -> Void)?
         timer?.invalidate(); timer = nil
         hud.hide(quit: quitIfDue)
         if quitIfDue, let target {
-            if target == .current { window?.panel.performClose(nil) } else { target.terminate() }
+            if target == .current { ownWindow?.performClose(nil) } else { target.terminate() }
         }
-        target = nil
+        target = nil; ownWindow = nil
     }
 
     // Whether ⌘Q would quit this app. Finder shows no Quit item unless a person turned it on; macOS's own helpers with no
-    // Dock icon (permission prompts, the login window) have none; HoldQ with its window closed has nothing to close.
+    // Dock icon (permission prompts, the login window) have none.
     func quits(_ app: NSRunningApplication) -> Bool {
-        if app == .current { return window?.panel.isVisible == true }
         if app.bundleIdentifier == "com.apple.finder" {
             return UserDefaults(suiteName: "com.apple.finder")?.bool(forKey: "QuitMenuItem") ?? false
         }
@@ -354,7 +379,10 @@ MainActor.assumeIsolated {
     #if TRACE
     // Test builds: --dark draws the app dark, for pictures of every window in both themes on a machine whose
     // system theme can't be switched over ssh.
+    // --report: the fault alert 6 s after launch, to test ⌘Q while it is open (test/roast2check).
+    if args.contains("--report") { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { report("HoldQ", "test") } }
     if args.contains("--dark") { app.appearance = NSAppearance(named: .darkAqua) }
+    if args.contains("--light") { app.appearance = NSAppearance(named: .aqua) }
     #endif
     app.run()
 }

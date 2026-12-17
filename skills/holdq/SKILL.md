@@ -31,7 +31,7 @@ Without the `holdq-cli` name, the same words go to `/Applications/HoldQ.app/Cont
    ```sh
    holdq-cli status --json
    ```
-   `active: true` means the running app holds ⌘Q back now; `running: true` with `active: false` means it runs and protects nothing.
+   `active: true` means the running app holds ⌘Q back now; `running: true` with `active: false` means it runs and protects nothing (`error` is macOS's reason); `active: null` means it did not answer within 3 s.
 2. **Print the mapped `⌘Q` virtual keycode** (layout-aware):
    ```sh
    holdq-cli --keycode
