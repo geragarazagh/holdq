@@ -65,7 +65,7 @@ private var onKey: ((Bool) -> Void)?
 // The small sign in the middle of the screen while ⌘Q is held: the app's icon, a ring that fills in a
 // second, and its line. 260 x 168 pt: line 18 + gap 18 + ring 88 (84 across + its 4 pt stroke) = 124, so 22 pt above
 // and below; the ring clears the 64 pt icon by 10 pt. A line too long for 236 pt (the ru and uk ones with most app
-// names, seen 2026-11-10: «Удерживать ⌘Q,…ить Калькулятор») goes on two lines and the sign grows by the second one;
+// names, seen 2026-11-10, when the app spoke them: «Удерживать ⌘Q,…ить Калькулятор») goes on two lines and the sign grows by the second one;
 // only a name too long even for two lines is cut at its end. It takes no clicks and never becomes key.
 @MainActor final class HUD {
     let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 260, height: 168), styleMask: [.borderless, .nonactivatingPanel],
@@ -245,7 +245,10 @@ private var onKey: ((Bool) -> Void)?
                      EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
-            DispatchQueue.main.async { onKey?(down) }
+            // Through the run loop, not the main queue: an alert opened from a block of that queue (Sparkle's own too) holds the
+            // queue until it is closed, and ⌘Q would be dead in every app meanwhile.
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { onKey?(down) }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
             return noErr
         }, 2, &specs, nil, nil)
         register()

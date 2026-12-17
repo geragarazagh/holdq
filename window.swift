@@ -100,6 +100,9 @@ final class AppIconView: NSImageView {
         super.init()
         build()
         _ = Updates.shared   // starts the daily check
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.leaveWhenEmpty() }
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, e.window === self.panel else { return e }
             let f = e.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -118,6 +121,8 @@ final class AppIconView: NSImageView {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.delegate = self
+        panel.title = name   // for VoiceOver; the window itself shows the name under the icon
+        panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
@@ -191,7 +196,20 @@ final class AppIconView: NSImageView {
     /// Closing gives the front back to the app before: with only a hidden panel left HoldQ stayed frontmost, and the next
     /// ⌘Q met no app at all (13 and 27, 2026-12-17). An open alert or Sparkle's window keeps it.
     func windowWillClose(_ n: Notification) {
-        if !NSApp.windows.contains(where: { $0.isVisible && $0 !== panel && $0.level == .normal && $0.styleMask.contains(.titled) }) { NSApp.hide(nil) }
+        if !hasWindow(but: panel) { NSApp.hide(nil) }
+    }
+
+    /// The same after an alert or Sparkle's window, whichever goes last. Those are not always closed, some are only ordered
+    /// out, so it is asked when a window loses the keyboard, and a moment later: Sparkle changes one window for another.
+    private func leaveWhenEmpty() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, NSApp.isActive, !self.hasWindow(but: nil) else { return }
+            NSApp.hide(nil)
+        }
+    }
+
+    private func hasWindow(but gone: NSWindow?) -> Bool {
+        NSApp.windows.contains { $0.isVisible && $0 !== gone && $0.styleMask.contains(.titled) }
     }
 
     func windowDidBecomeKey(_ n: Notification) { refreshLogin(); onShow?() }

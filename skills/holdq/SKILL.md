@@ -39,4 +39,4 @@ Without the `holdq-cli` name, the same words go to `/Applications/HoldQ.app/Cont
 
 ## Customizing & rebuilding from source
 
-Clone `https://github.com/geragarazagh/holdq`, read `AGENTS.md`, edit `holdTime` in `main.swift`, and run `./build` (requires only Xcode Command Line Tools for ad-hoc builds). Then quit HoldQ, replace `/Applications/HoldQ.app` and open it. Tell the user before: the next update brings the stock 1.0 s back, and an ad-hoc build is not notarised.
+Clone `https://github.com/geragarazagh/holdq`, read `AGENTS.md`, edit `holdTime` in `main.swift`, and run `./build` (requires only Xcode Command Line Tools for ad-hoc builds). Then quit HoldQ, replace `/Applications/HoldQ.app` and open it. Tell the user before: the next update brings the stock 1.0 s back (`AGENTS.md` says how to keep the own one), and an ad-hoc build is not notarised.
