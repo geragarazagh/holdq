@@ -7,8 +7,8 @@ A windowless edition with the same function, every setting a `holdq-cli` command
 ## Architecture
 
 - `main.swift` — `holdTime` (1.0 s), layout-aware `quitKeyCode()`, Carbon `RegisterEventHotKey`, the HUD ring (`HUD`, a Core Animation fill) with a 120 Hz timer watching ⌘ and the deadline, `NSRunningApplication.terminate()`.
-- `cli.swift` — `holdq-cli` (`status`, `--keycode`, `--version`, `--help`).
-- `window.swift` — fixed 340 × 260 pt settings panel, Open at Login helper.
+- `cli.swift` — `holdq-cli` (`status`, `--keycode`, `--version`, `--help`). The running app answers `status` over a `CFMessagePort`: `active` means ⌘Q is registered now.
+- `window.swift` — fixed 340 × 296 pt settings panel (its two lines say what HoldQ does, or why ⌘Q is not held back), Open at Login helper. `SMAppService` is called off the main thread only.
 - `updates.swift` — Sparkle 2.10.1 updater.
 
 ## Build
@@ -17,5 +17,6 @@ A windowless edition with the same function, every setting a `holdq-cli` command
 
 ## Invariants
 
-- **Zero permissions**: uses Carbon `RegisterEventHotKey`, never a `CGEventTap` — needs no Accessibility or Input Monitoring.
-- **Customizing locally**: change `holdTime` in `main.swift` (e.g. `0.7` or `1.5`), run `./build`, replace `/Applications/HoldQ.app`.
+- **Zero permissions**: uses Carbon `RegisterEventHotKey`, never a `CGEventTap` — needs no Accessibility or Input Monitoring. `CGEventSource.keyState` needs the latter: from the background it answers «up» for a key that is down.
+- **A hold over HoldQ's own window closes the window**, it never quits HoldQ; the Quit button does.
+- **Customizing locally**: change `holdTime` in `main.swift` (e.g. `0.7` or `1.5`), run `./build`, quit the running HoldQ, replace `/Applications/HoldQ.app`, open it. The next update (Sparkle or `brew upgrade`) brings the stock 1.0 s back: set `SUEnableAutomaticChecks` to false in `build` to keep the own one. An ad-hoc build is not notarised and runs with library validation off.

@@ -24,6 +24,19 @@ func startInBackgroundIfAtLogin() {
     exit(0)
 }
 
+// A second copy (the binary run by its path) would take ⌘Q a second time: it shows the running one's window and exits.
+func handOverToRunningCopy() {
+    let me = ProcessInfo.processInfo.processIdentifier
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+        .contains(where: { $0.processIdentifier != me && !$0.isTerminated && kill($0.processIdentifier, 0) == 0 }) else { return }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    p.arguments = [Bundle.main.bundlePath]
+    try? p.run()
+    p.waitUntilExit()
+    exit(0)
+}
+
 // The interface is in English only (2026-11-15; ru and uk from 2026-11-08 to then): L() returns its English key.
 // Wording of macOS's own terms (Open at Login, Quit, Privacy & Security) is copied from its .loctable files.
 func L(_ s: String) -> String { NSLocalizedString(s, comment: "") }
@@ -61,21 +74,25 @@ final class AppIconView: NSImageView {
 @MainActor final class AppWindow: NSObject, NSWindowDelegate {
     let name: String
     let github: String
-    let login: SMAppService
     let extra: NSView?       // an app's own row, between the version and Open at Login
     let panel: NSPanel
     let loginSwitch = NSSwitch()
+    // What HoldQ does and how long it lasts, or why it does nothing.
+    let note = NSTextField(labelWithString: "")
+    var keyError: OSStatus = noErr { didSet { refreshNote(); if keyError != noErr && oldValue == noErr { show() } } }
+    private let loginQueue = DispatchQueue(label: "login", qos: .userInitiated)
+    private var loginClicks = 0   // a status read begun before a click is stale
     var onShow: (() -> Void)?
     // The monitor's token is kept: thrown away, AppKit's observer is unreachable and `leaks` reports it (stress matrix
     // 2026-11-27). The window lives as long as the app, so it is never removed.
     private var keyMonitor: Any?
+    private static let noteH: CGFloat = 36   // two 14 pt lines and 8 pt under the version
 
     init(name: String, github: String, extra: NSView? = nil) {
         self.name = name
         self.github = github
         self.extra = extra
-        login = SMAppService.agent(plistName: "\(Bundle.main.bundleIdentifier ?? "").login.plist")
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 260 + (extra?.frame.height ?? 0)),
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 260 + Self.noteH + (extra?.frame.height ?? 0)),
                         styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
         build()
@@ -83,7 +100,7 @@ final class AppIconView: NSImageView {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, e.window === self.panel else { return e }
             let f = e.modifierFlags.intersection([.command, .option, .control, .shift])
-            if e.keyCode == 53 && f.isEmpty || e.charactersIgnoringModifiers == "w" && f == .command { self.panel.performClose(nil); return nil }
+            if e.keyCode == 53 && f.isEmpty || f == .command && e.characters(byApplyingModifiers: .command)?.lowercased() == "w" { self.panel.performClose(nil); return nil }
             return e
         }
         // Open at Login stays off until a person turns it on: an app adds nothing to their login items by itself.
@@ -103,7 +120,7 @@ final class AppIconView: NSImageView {
         panel.standardWindowButton(.zoomButton)?.isHidden = true
         let v = panel.contentView!
         let W: CGFloat = 340, M: CGFloat = 20
-        let up = extra?.frame.height ?? 0
+        let up = extra?.frame.height ?? 0, top = up + Self.noteH
         // Rows go 34 pt apart, #HEX's own pitch between its two shortcut rows; the app's row sits one pitch above Open at
         // Login (label 59 -> 93), and everything above moves up by the row, so the version keeps its 19 pt to the top row.
         if let extra { extra.frame.origin = NSPoint(x: 0, y: 84); v.addSubview(extra) }
@@ -114,16 +131,20 @@ final class AppIconView: NSImageView {
             v.addSubview(l)
         }
         // Icon, name, version and Check for Updates… keep #HEX's spacing: the button 32 pt under the version.
-        let icon = AppIconView(frame: NSRect(x: (W - 64) / 2, y: 170 + up, width: 64, height: 64))
+        let icon = AppIconView(frame: NSRect(x: (W - 64) / 2, y: 170 + top, width: 64, height: 64))
         v.addSubview(icon)
-        text(name, .boldSystemFont(ofSize: 15), .labelColor, NSRect(x: M, y: 144 + up, width: W - 2 * M, height: 20), .center)
+        text(name, .boldSystemFont(ofSize: 15), .labelColor, NSRect(x: M, y: 144 + top, width: W - 2 * M, height: 20), .center)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        text(version, .systemFont(ofSize: 11), .secondaryLabelColor, NSRect(x: M, y: 128 + up, width: W - 2 * M, height: 14), .center)
+        text(version, .systemFont(ofSize: 11), .secondaryLabelColor, NSRect(x: M, y: 128 + top, width: W - 2 * M, height: 14), .center)
+        note.font = .systemFont(ofSize: 11); note.textColor = .labelColor; note.alignment = .center
+        note.maximumNumberOfLines = 2
+        note.frame = NSRect(x: M, y: 128 + up, width: W - 2 * M, height: 28)
+        v.addSubview(note)
+        refreshNote()
         let updates = NSButton(title: L("Check for Updates…"), target: Updates.shared, action: #selector(Updates.check))
         updates.bezelStyle = .rounded
         updates.controlSize = .small
         updates.font = .systemFont(ofSize: 11)
-        updates.refusesFirstResponder = true
         updates.sizeToFit()
         updates.frame.origin = NSPoint(x: (W - updates.frame.width) / 2, y: 96 + up)
         v.addSubview(updates)
@@ -133,7 +154,8 @@ final class AppIconView: NSImageView {
         loginSwitch.sizeToFit()
         loginSwitch.frame.origin = NSPoint(x: W - M - loginSwitch.frame.width + 5, y: 58)   // the switch draws 5 pt inside its frame
         loginSwitch.target = self; loginSwitch.action = #selector(loginChanged)
-        loginSwitch.refusesFirstResponder = true
+        loginSwitch.setAccessibilityLabel(L("Open at Login"))
+        loginSwitch.isEnabled = false   // until its state is known
         v.addSubview(loginSwitch)
 
         var x = M
@@ -142,7 +164,6 @@ final class AppIconView: NSImageView {
             b.isBordered = false
             b.attributedTitle = NSAttributedString(string: label, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.linkColor])
             b.toolTip = url
-            b.refusesFirstResponder = true
             b.sizeToFit()
             b.frame.origin = NSPoint(x: x, y: 20)
             v.addSubview(b)
@@ -153,7 +174,6 @@ final class AppIconView: NSImageView {
         quit.bezelStyle = .rounded
         quit.controlSize = .small
         quit.font = .systemFont(ofSize: 11)
-        quit.refusesFirstResponder = true
         quit.sizeToFit()
         quit.frame.origin = NSPoint(x: W - M - quit.frame.width, y: 16)
         v.addSubview(quit)
@@ -165,8 +185,15 @@ final class AppIconView: NSImageView {
         if !panel.isVisible { panel.center() }
         panel.orderFrontRegardless()
         panel.makeKey()
+        panel.makeFirstResponder(nil)   // no control is marked until Tab is pressed
         NSApp.activate(ignoringOtherApps: true)
         Updates.shared.appOpened()
+    }
+
+    /// Closing gives the front back to the app before: with only a hidden panel left HoldQ stayed frontmost, and the next
+    /// ⌘Q met no app at all (13 and 27, 2026-12-17). An open alert or Sparkle's window keeps it.
+    func windowWillClose(_ n: Notification) {
+        if !NSApp.windows.contains(where: { $0.isVisible && $0 !== panel && $0.level == .normal && $0.styleMask.contains(.titled) }) { NSApp.hide(nil) }
     }
 
     func windowDidBecomeKey(_ n: Notification) { refreshLogin(); onShow?() }
@@ -175,27 +202,56 @@ final class AppIconView: NSImageView {
     /// time it showed or became key (stress matrix 2026-11-27; the same fault in STT and Retyper). Asked off the main
     /// thread, the switch set after.
     func refreshLogin() {
-        let plist = "\(Bundle.main.bundleIdentifier ?? "").login.plist"   // the same agent as `login`, made where it is asked
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let plist = "\(Bundle.main.bundleIdentifier ?? "").login.plist"
+        let clicks = loginClicks
+        loginQueue.async { [weak self] in
             let on = SMAppService.agent(plistName: plist).status == .enabled
-            DispatchQueue.main.async { self?.loginSwitch.state = on ? .on : .off }
+            DispatchQueue.main.async {
+                guard let self, self.loginClicks == clicks else { return }
+                self.setLogin(on)
+            }
         }
+    }
+
+    private func setLogin(_ on: Bool) {
+        loginSwitch.state = on ? .on : .off
+        loginSwitch.isEnabled = true
+        refreshNote()
+    }
+
+    private func refreshNote() {
+        if keyError != noErr { note.stringValue = String(format: L("⌘Q can’t be used (error %d).\nHoldQ protects nothing now."), keyError); return }
+        note.stringValue = L("Hold ⌘Q for a second to quit an app.") + "\n"
+            + (loginSwitch.state == .on || !loginSwitch.isEnabled ? L("Works with this window closed.") : L("Works with this window closed, until a restart."))
     }
 
     @objc func openLink(_ b: NSButton) {
         if let s = b.toolTip, let u = URL(string: s) { NSWorkspace.shared.open(u) }
     }
 
+    /// Off the main thread like the status: register and unregister are calls to the same smd, and ⌘Q waits on main.
+    /// When macOS wants the person's approval, its own list in System Settings opens, where that is given.
     @objc func loginChanged() {
-        do {
-            if loginSwitch.state == .on {
-                if login.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() } else { try login.register() }
-            } else {
-                try login.unregister()
+        loginClicks += 1
+        let clicks = loginClicks, want = loginSwitch.state == .on
+        let plist = "\(Bundle.main.bundleIdentifier ?? "").login.plist"
+        refreshNote()
+        loginQueue.async { [weak self] in
+            let login = SMAppService.agent(plistName: plist)
+            var failure: String?
+            do {
+                if !want { try login.unregister() } else if login.status != .requiresApproval { try login.register() }
+            } catch { failure = error.localizedDescription }
+            let status = login.status
+            DispatchQueue.main.async {
+                guard let self, self.loginClicks == clicks else { return }
+                self.setLogin(status == .enabled)
+                if want && status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                } else if let failure {
+                    report("\(self.name): \(L("Open at Login"))", failure)
+                }
             }
-        } catch {
-            report("\(name): \(L("Open at Login"))", "\(error)")
         }
-        loginSwitch.state = login.status == .enabled ? .on : .off
     }
 }

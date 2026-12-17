@@ -11,7 +11,7 @@ Inspects HoldQ (`holdq-cli`) status, mapped `⌘Q` keycode, and supports local c
 
 ## Locate the CLI
 
-Check in order; use the first that exits 0. Use `--help`, never `--version`, and read the app's version from its Info.plist before running its binary: HoldQ before 0.3 has no command line at all, so it takes every flag (`--help` and `--version` alike) as a plain start and opens its window instead of failing.
+Try `holdq-cli --help`; if it is not found (HoldQ installed from the disk image), read the version with the second line and run the third only when it allows. Use `--help`, never `--version`, and read the app's version from its Info.plist before running its binary: HoldQ before 0.3 has no command line at all, so it takes every flag (`--help` and `--version` alike) as a plain start and opens its window instead of failing.
 
 ```sh
 holdq-cli --help
@@ -25,10 +25,13 @@ If `holdq-cli --help` lists `login`, `start`, `stop` and `update`, it is HoldQ's
 
 ## Common tasks
 
+Without the `holdq-cli` name, the same words go to `/Applications/HoldQ.app/Contents/MacOS/HoldQ`.
+
 1. **Check status**:
    ```sh
    holdq-cli status --json
    ```
+   `active: true` means the running app holds ⌘Q back now; `running: true` with `active: false` means it runs and protects nothing.
 2. **Print the mapped `⌘Q` virtual keycode** (layout-aware):
    ```sh
    holdq-cli --keycode
@@ -36,4 +39,4 @@ If `holdq-cli --help` lists `login`, `start`, `stop` and `update`, it is HoldQ's
 
 ## Customizing & rebuilding from source
 
-Clone `https://github.com/geragarazagh/holdq`, read `AGENTS.md`, edit `holdTime` in `main.swift`, and run `./build` (requires only Xcode Command Line Tools for ad-hoc builds).
+Clone `https://github.com/geragarazagh/holdq`, read `AGENTS.md`, edit `holdTime` in `main.swift`, and run `./build` (requires only Xcode Command Line Tools for ad-hoc builds). Then quit HoldQ, replace `/Applications/HoldQ.app` and open it. Tell the user before: the next update brings the stock 1.0 s back, and an ad-hoc build is not notarised.

@@ -18,14 +18,29 @@ private let hqAppBundle: Bundle = {
     return Bundle(url: appURL) ?? .main
 }()
 
-private func holdqAnswersForItself() -> Bool {
-    typealias Lookup = @convention(c) (pid_t) -> pid_t
-    let me = getpid()
-    if let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") {
-        let r = unsafeBitCast(f, to: Lookup.self)(me)
-        if r > 0 { return r == me }
-    }
-    return getppid() == 1
+// The running app answers `status` itself, over a CFMessagePort named after its bundle id: whether it holds ⌘Q now, by
+// which key and at what version. A process in the list proves none of that (a failed registration, a hung copy, a bundle
+// replaced under it).
+private let hqPort = "\(hqAppBundle.bundleIdentifier ?? "com.geragaraza.holdq").status" as CFString
+private var hqState: (() -> (key: Int, error: OSStatus))?
+
+@MainActor func serveStatus(_ state: @escaping () -> (key: Int, error: OSStatus)) {
+    hqState = state
+    let port = CFMessagePortCreateLocal(nil, hqPort, { _, _, _, _ in
+        guard let s = hqState?(),
+              let d = try? JSONSerialization.data(withJSONObject: ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "0",
+                                                                   "quitKeyCode": s.key, "error": Int(s.error), "holdSeconds": holdTime]) else { return nil }
+        return Unmanaged.passRetained(d as CFData)
+    }, nil, nil)
+    if let port { CFRunLoopAddSource(CFRunLoopGetMain(), CFMessagePortCreateRunLoopSource(nil, port, 0), .commonModes) }
+}
+
+private func hqAsk() -> [String: Any]? {
+    guard let port = CFMessagePortCreateRemote(nil, hqPort) else { return nil }
+    var reply: Unmanaged<CFData>?
+    guard CFMessagePortSendRequest(port, 0, nil, 1, 2, CFRunLoopMode.defaultMode.rawValue, &reply) == kCFMessagePortSuccess,
+          let data = reply?.takeRetainedValue() else { return nil }
+    return (try? JSONSerialization.jsonObject(with: data as Data)) as? [String: Any]
 }
 
 private func hqFail(_ s: String) -> Never {
@@ -50,11 +65,15 @@ private func hqRunning() -> Bool {
     let named = URL(fileURLWithPath: rawArgs[0]).lastPathComponent != exe
     let rest = Array(rawArgs.dropFirst())
     let usage = """
-    Usage: \(holdqCliName) status [--json]      prints version, running state, hold duration and mapped ⌘Q keycode
+    Usage: \(holdqCliName) status [--json]      prints version, running state, whether ⌘Q is held back now, hold
+                                         duration, mapped ⌘Q keycode and Open at Login
            \(holdqCliName) --keycode            prints the virtual keycode for ⌘Q in the current layout
            \(holdqCliName) --version | --help
     """
-    let guiFlags: Set<String> = ["--login", "--background", "--dark"]
+    var guiFlags: Set<String> = ["--login", "--background"]
+    #if TRACE
+    guiFlags.insert("--dark")
+    #endif
     guard let cmd = rest.first else {
         if named { print(usage); exit(0) }
         return false
@@ -71,31 +90,36 @@ private func hqRunning() -> Bool {
     case "status":
         break
     default:
-        if named || (cmd.hasPrefix("--") && !guiFlags.contains(cmd)) { hqFail(usage) }
+        // A single dash passes: AppKit takes such arguments (-AppleLanguages …).
+        if named || !cmd.hasPrefix("-") || (cmd.hasPrefix("--") && !guiFlags.contains(cmd)) { hqFail(usage) }
         return false
-    }
-    if holdqAnswersForItself() {
-        hqFail("\(holdqCliName) runs from a terminal or script, not launched as an app or launchd job.")
     }
     let tail = Array(rest.dropFirst())
     let json = tail == ["--json"]
     guard tail.isEmpty || json else { hqFail(usage) }
-    let version = hqAppBundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    let running = hqRunning()
-    let code = quitKeyCode()
+    var app = hqAsk()
+    // A copy just started answers once it is up: 3 s at most.
+    for _ in 0..<30 where app == nil && hqRunning() { usleep(100_000); app = hqAsk() }
+    let version = app?["version"] as? String ?? hqAppBundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    let running = app != nil || hqRunning()
+    let active = app?["error"] as? Int == 0
+    let hold = app?["holdSeconds"] as? Double ?? holdTime
+    let code = app?["quitKeyCode"] as? Int ?? quitKeyCode()
     let login = SMAppService.agent(plistName: "\(hqAppBundle.bundleIdentifier ?? "com.geragaraza.holdq").login.plist").status == .enabled
     if json {
         hqJSON([
             "version": version,
             "running": running,
-            "holdSeconds": holdTime,
+            "active": active,
+            "holdSeconds": hold,
             "quitKeyCode": code,
             "openAtLogin": login,
         ])
     }
     print("version: \(version)")
     print("running: \(running ? "yes" : "no")")
-    print("holdSeconds: \(holdTime)")
+    print("active: \(active ? "yes" : "no")")
+    print("holdSeconds: \(hold)")
     print("quitKeyCode: \(code)")
     print("openAtLogin: \(login ? "yes" : "no")")
     exit(0)
