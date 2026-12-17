@@ -223,7 +223,8 @@ private var onKey: ((Bool) -> Void)?
     var target: NSRunningApplication?
     var timer: Timer?
     var holding = false
-    var keyError: OSStatus = noErr   // of the last registration; the window and `holdq-cli status` say it
+    var keyError: OSStatus = noErr   // of the last registration, for `holdq-cli status`
+    private var saidKeyError = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         onKey = { [weak self] down in self?.key(down: down) }
@@ -248,7 +249,7 @@ private var onKey: ((Bool) -> Void)?
             }
         }
         window = AppWindow(name: "HoldQ", github: "https://github.com/geragarazagh/holdq")
-        window?.keyError = keyError
+        sayKeyError()
         serveStatus { [weak self] in (self?.key ?? 0, self?.keyError ?? noErr) }
     }
 
@@ -268,7 +269,15 @@ private var onKey: ((Bool) -> Void)?
         key = code
         let id = EventHotKeyID(signature: OSType(0x484F_4C44), id: 1)   // 'HOLD'
         keyError = RegisterEventHotKey(UInt32(code), UInt32(cmdKey), id, GetApplicationEventTarget(), 0, &hotKey)
-        window?.keyError = keyError
+        sayKeyError()
+    }
+
+    // Once, not at every layout change, and only when the window is there: the alert holds the launch.
+    private func sayKeyError() {
+        guard keyError != noErr, !saidKeyError, window != nil else { return }
+        saidKeyError = true
+        let text = String(format: L("⌘Q can’t be used (error %d)"), keyError)
+        DispatchQueue.main.async { report("HoldQ", text) }
     }
 
     func key(down: Bool) {

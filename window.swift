@@ -77,22 +77,18 @@ final class AppIconView: NSImageView {
     let extra: NSView?       // an app's own row, between the version and Open at Login
     let panel: NSPanel
     let loginSwitch = NSSwitch()
-    // What HoldQ does and how long it lasts, or why it does nothing.
-    let note = NSTextField(labelWithString: "")
-    var keyError: OSStatus = noErr { didSet { refreshNote(); if keyError != noErr && oldValue == noErr { show() } } }
     private let loginQueue = DispatchQueue(label: "login", qos: .userInitiated)
     private var loginClicks = 0   // a status read begun before a click is stale
     var onShow: (() -> Void)?
     // The monitor's token is kept: thrown away, AppKit's observer is unreachable and `leaks` reports it (stress matrix
     // 2026-11-27). The window lives as long as the app, so it is never removed.
     private var keyMonitor: Any?
-    private static let noteH: CGFloat = 36   // two 14 pt lines and 8 pt under the version
 
     init(name: String, github: String, extra: NSView? = nil) {
         self.name = name
         self.github = github
         self.extra = extra
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 260 + Self.noteH + (extra?.frame.height ?? 0)),
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 260 + (extra?.frame.height ?? 0)),
                         styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
         build()
@@ -120,7 +116,7 @@ final class AppIconView: NSImageView {
         panel.standardWindowButton(.zoomButton)?.isHidden = true
         let v = panel.contentView!
         let W: CGFloat = 340, M: CGFloat = 20
-        let up = extra?.frame.height ?? 0, top = up + Self.noteH
+        let up = extra?.frame.height ?? 0
         // Rows go 34 pt apart, #HEX's own pitch between its two shortcut rows; the app's row sits one pitch above Open at
         // Login (label 59 -> 93), and everything above moves up by the row, so the version keeps its 19 pt to the top row.
         if let extra { extra.frame.origin = NSPoint(x: 0, y: 84); v.addSubview(extra) }
@@ -131,16 +127,11 @@ final class AppIconView: NSImageView {
             v.addSubview(l)
         }
         // Icon, name, version and Check for Updates… keep #HEX's spacing: the button 32 pt under the version.
-        let icon = AppIconView(frame: NSRect(x: (W - 64) / 2, y: 170 + top, width: 64, height: 64))
+        let icon = AppIconView(frame: NSRect(x: (W - 64) / 2, y: 170 + up, width: 64, height: 64))
         v.addSubview(icon)
-        text(name, .boldSystemFont(ofSize: 15), .labelColor, NSRect(x: M, y: 144 + top, width: W - 2 * M, height: 20), .center)
+        text(name, .boldSystemFont(ofSize: 15), .labelColor, NSRect(x: M, y: 144 + up, width: W - 2 * M, height: 20), .center)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        text(version, .systemFont(ofSize: 11), .secondaryLabelColor, NSRect(x: M, y: 128 + top, width: W - 2 * M, height: 14), .center)
-        note.font = .systemFont(ofSize: 11); note.textColor = .labelColor; note.alignment = .center
-        note.maximumNumberOfLines = 2
-        note.frame = NSRect(x: M, y: 128 + up, width: W - 2 * M, height: 28)
-        v.addSubview(note)
-        refreshNote()
+        text(version, .systemFont(ofSize: 11), .secondaryLabelColor, NSRect(x: M, y: 128 + up, width: W - 2 * M, height: 14), .center)
         let updates = NSButton(title: L("Check for Updates…"), target: Updates.shared, action: #selector(Updates.check))
         updates.bezelStyle = .rounded
         updates.controlSize = .small
@@ -216,13 +207,6 @@ final class AppIconView: NSImageView {
     private func setLogin(_ on: Bool) {
         loginSwitch.state = on ? .on : .off
         loginSwitch.isEnabled = true
-        refreshNote()
-    }
-
-    private func refreshNote() {
-        if keyError != noErr { note.stringValue = String(format: L("⌘Q can’t be used (error %d).\nHoldQ protects nothing now."), keyError); return }
-        note.stringValue = L("Hold ⌘Q for a second to quit an app.") + "\n"
-            + (loginSwitch.state == .on || !loginSwitch.isEnabled ? L("Works with this window closed.") : L("Works with this window closed, until a restart."))
     }
 
     @objc func openLink(_ b: NSButton) {
@@ -235,7 +219,6 @@ final class AppIconView: NSImageView {
         loginClicks += 1
         let clicks = loginClicks, want = loginSwitch.state == .on
         let plist = "\(Bundle.main.bundleIdentifier ?? "").login.plist"
-        refreshNote()
         loginQueue.async { [weak self] in
             let login = SMAppService.agent(plistName: plist)
             var failure: String?
