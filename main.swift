@@ -13,6 +13,7 @@
 //   NSRunningApplication.terminate(): the quit Apple Event, the same request as File > Quit, so the
 //   app still asks about unsaved work. Finder has no Quit in its menu unless QuitMenuItem is set, so
 //   there a hold does nothing, as ⌘Q does; the same over macOS's own background helpers (a permission prompt).
+// - Held on after the quit, the same press opens the app again (reopen.swift).
 // - Over HoldQ's own window the hold closes the window: the natural first try must not end the protection.
 // - The key is the one that gives "q" with ⌘ held in the current layout: the physical Q in QWERTY, ABC,
 //   Russian, Ukrainian; the right key in Dvorak and the like. A layout with no Latin letters even under ⌘
@@ -127,9 +128,9 @@ private var onKey: ((Bool) -> Void)?
 
     // start: CACurrentMediaTime() of the press. The ring and the quit timer both count from it, so the ring is
     // full exactly when the app is told to quit, never before.
-    func show(_ app: NSRunningApplication, line: String, start: CFTimeInterval) {
+    func show(_ appIcon: NSImage?, line: String, start: CFTimeInterval) {
         // The icon NSRunningApplication gives is small (32 pt) and an image view never enlarges by default.
-        let image = app.icon?.copy() as? NSImage
+        let image = appIcon?.copy() as? NSImage
         image?.size = NSSize(width: 64, height: 64)
         icon.image = image
         icon.imageScaling = .scaleProportionallyUpOrDown
@@ -200,7 +201,7 @@ private var onKey: ((Bool) -> Void)?
                              userInfo: [.announcement: line, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    // quit: the hold reached its second and the app was told to quit; the ring shows full while the sign fades.
+    // quit: the hold reached its second and the app was told to quit (or to open again); the ring shows full while the sign fades.
     // Otherwise the ring stays where it was at the release and fades from there: a full ring means only a quit.
     // (Removing the animation alone would show the layer's own value, which is why the ring once jumped to full.)
     // The window server draws a frame ahead of the app's clock, so the value at the release is up to one frame
@@ -236,6 +237,8 @@ private var onKey: ((Bool) -> Void)?
     var ownWindow: NSWindow?   // HoldQ's own window under the hold: the main one or Sparkle's
     var timer: Timer?
     var holding = false
+    var reopenTimer: Timer?    // from the quit until the keys are let go or the app is opened again
+    var reopenShown = false
     var keyError: OSStatus = noErr   // of the last registration, for `holdq-cli status`
     private var saidKeyError = false
 
@@ -288,6 +291,7 @@ private var onKey: ((Bool) -> Void)?
         let code = quitKeyCode()
         if hotKey != nil && code == key { return }
         release(quitIfDue: false)   // the old key's release would never be reported
+        stopReopen()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         hotKey = nil
         key = code
@@ -306,11 +310,11 @@ private var onKey: ((Bool) -> Void)?
     }
 
     func key(down: Bool) {
-        if down { press() } else { release(quitIfDue: false) }
+        if down { press() } else { release(quitIfDue: false); stopReopen() }
     }
 
     func press() {
-        guard !holding else { return }   // a held key may report its press again
+        guard !holding, reopenTimer == nil else { return }   // a held key may report its press again
         // The window is a panel and can have the keyboard while another app is in front. The hold closes the window that
         // has the keyboard, Sparkle's too, not the one behind it; an alert without a close button stays.
         let own = NSApp.keyWindow
@@ -323,7 +327,7 @@ private var onKey: ((Bool) -> Void)?
         target = app
         let start = CACurrentMediaTime()
         let line = app == .current ? L("Hold ⌘Q to close this window") : String(format: L("Hold ⌘Q to quit %@"), app.localizedName ?? "")
-        hud.show(app, line: line, start: start)
+        hud.show(app.icon, line: line, start: start)
         // Every display frame (120 Hz on ProMotion): ⌘ still held, and the second is up. Tolerance 0, so the quit
         // comes at most one frame after the ring is drawn full.
         var last = start, notBefore = start + holdTime
@@ -354,9 +358,50 @@ private var onKey: ((Bool) -> Void)?
         timer?.invalidate(); timer = nil
         hud.hide(quit: quitIfDue)
         if quitIfDue, let target {
-            if target == .current { ownWindow?.performClose(nil) } else { target.terminate() }
+            if target == .current { ownWindow?.performClose(nil) } else {
+                // Asked before the quit: an app that is gone may no longer tell them.
+                let url = target.bundleURL, name = target.localizedName ?? ""
+                if target.terminate(), let url { watchForReopen(target, url: url, name: name) }
+            }
         }
         target = nil; ownWindow = nil
+    }
+
+    // The quit was sent and the keys are still down: what a longer hold does (reopen.swift). isTerminated changes while
+    // the main run loop turns in a common mode, which is where this timer runs.
+    private func watchForReopen(_ app: NSRunningApplication, url: URL, name: String) {
+        var state = Reopen(hold: holdTime, quitAt: CACurrentMediaTime())
+        reopenShown = false
+        let t = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = CACurrentMediaTime()
+                let held = CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
+                switch state.step(now, held: held, gone: app.isTerminated) {
+                case .wait: break
+                case .stop: self.stopReopen()
+                case .show:
+                    self.reopenShown = true
+                    self.hud.show(NSWorkspace.shared.icon(forFile: url.path), line: String(format: L("Keep holding to reopen %@"), name), start: now)
+                case .open:
+                    self.stopReopen(open: url)
+                }
+            }
+        }
+        t.tolerance = 0
+        RunLoop.main.add(t, forMode: .common)
+        reopenTimer = t
+    }
+
+    private func stopReopen(open url: URL? = nil) {
+        guard reopenTimer != nil else { return }
+        #if TRACE
+        trace(url == nil ? "reopen stopped" : "reopen")
+        #endif
+        reopenTimer?.invalidate(); reopenTimer = nil
+        if reopenShown { hud.hide(quit: url != nil) }
+        reopenShown = false
+        if let url { NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil) }
     }
 
     // Whether ⌘Q would quit this app. Finder shows no Quit item unless a person turned it on; macOS's own helpers with no

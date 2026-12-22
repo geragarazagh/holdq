@@ -7,6 +7,7 @@ A windowless edition with the same function, every setting a `holdq-cli` command
 ## Architecture
 
 - `main.swift` — `holdTime` (1.0 s), layout-aware `quitKeyCode()`, Carbon `RegisterEventHotKey`, the HUD ring (`HUD`, a Core Animation fill) with a 120 Hz timer watching ⌘ and the deadline, `NSRunningApplication.terminate()`.
+- `reopen.swift` — the hold that goes on after the quit: 0.5 s after the app is gone the sign comes back, and a full second ring opens the app again. Timing only, no AppKit.
 - `cli.swift` — `holdq-cli` (`status`, `--keycode`, `--version`, `--help`). The running app answers `status` over a `CFMessagePort`: `active` means ⌘Q is registered now.
 - `window.swift` — fixed 340 × 260 pt settings panel, Open at Login helper. `SMAppService` is called off the main thread only.
 - `updates.swift` — Sparkle 2.10.1 updater.
