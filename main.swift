@@ -17,6 +17,7 @@
 // - The key is the one that gives "q" with ⌘ held in the current layout: the physical Q in QWERTY, ABC,
 //   Russian, Ukrainian; the right key in Dvorak and the like. A layout with no Latin letters even under ⌘
 //   gives way to the last Latin one. Looked up again when the layout changes.
+// - An app in the middle of a call, an export or a film is named busy in the sign (busy.swift); the hold is the same.
 // - ⌘⇧Q (Log Out) and ⌥⌘Q (Quit and keep windows) are other combinations and stay untouched.
 //
 // Check the key lookup without starting the app: HoldQ --keycode  prints the key code ⌘Q is taken from.
@@ -335,7 +336,8 @@ private var onKey: ((Bool) -> Void)?
         holding = true
         target = app
         let start = CACurrentMediaTime()
-        let line = app == .current ? L("Hold ⌘Q to close this window") : String(format: L("Hold ⌘Q to quit %@"), app.localizedName ?? "")
+        let line = app == .current ? L("Hold ⌘Q to close this window")
+            : String(format: isBusy(app.processIdentifier) ? L("%@ is busy. Hold ⌘Q to quit") : L("Hold ⌘Q to quit %@"), app.localizedName ?? "")
         hud.show(app, line: line, start: start)
         // Every display frame (120 Hz on ProMotion): ⌘ still held, and the second is up. Tolerance 0, so the quit
         // comes at most one frame after the ring is drawn full.
