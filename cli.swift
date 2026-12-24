@@ -116,6 +116,7 @@ private func hqRunning() -> Bool {
             "running": running,
             "active": active as Any? ?? NSNull(),
             "error": error as Any? ?? NSNull(),
+            "letGo": active == false && running && error == 0,
             "holdSeconds": active == nil ? NSNull() : hold as Any,
             "quitKeyCode": code,
             "openAtLogin": login,
