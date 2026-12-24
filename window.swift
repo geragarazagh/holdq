@@ -15,11 +15,15 @@ func startInBackgroundIfAtLogin() {
     guard Array(CommandLine.arguments.dropFirst()) == ["--login"] else { return }   // exactly what the LaunchAgent passes: `holdq-cli status --login` must not start the app instead
     let me = ProcessInfo.processInfo.processIdentifier
     if !NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").contains(where: { $0.processIdentifier != me }) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        p.arguments = ["-g", Bundle.main.bundlePath, "--args", "--background"]
-        try? p.run()
-        p.waitUntilExit()
+        // At login macOS may still be too busy to open anything: asked again, since nobody would see that the app is missing.
+        for i in 0..<5 {
+            if i > 0 { sleep(2) }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            p.arguments = ["-g", Bundle.main.bundlePath, "--args", "--background"]
+            if (try? p.run()) != nil { p.waitUntilExit(); if p.terminationStatus == 0 { exit(0) } }
+        }
+        exit(1)
     }
     exit(0)
 }
@@ -68,7 +72,7 @@ func handOverToRunningCopy() {
 func L(_ s: String) -> String { NSLocalizedString(s, comment: "") }
 
 // From the run loop, not from a block of the main queue: a modal alert inside such a block holds the queue until it is
-// closed, and ⌘Q's press and release come through that queue (the second blind review, 2026-12-17).
+// closed, and with it whatever else waits there: the login switch, Sparkle (the second blind review, 2026-12-17).
 func report(_ title: String, _ details: String) {
     RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { showReport(title, details) } }
 }

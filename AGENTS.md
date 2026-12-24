@@ -10,6 +10,7 @@ A windowless edition with the same function, every setting a `holdq-cli` command
 - `busy.swift` — whether the app under the hold keeps the Mac or the screen awake (`IOPMCopyAssertionsByProcess`, no permission): the sign then says it is busy.
 - `cli.swift` — `holdq-cli` (`status`, `--keycode`, `--version`, `--help`). The running app answers `status` over a `CFMessagePort`: `active` means ⌘Q is registered now.
 - `window.swift` — fixed 340 × 260 pt settings panel, Open at Login helper. `SMAppService` is called off the main thread only.
+- `remote.swift` — remote desktops and virtual machines, by bundle id: while one is in front ⌘Q is let go and reaches it. No setting.
 - `updates.swift` — Sparkle 2.10.1 updater.
 
 ## Build
